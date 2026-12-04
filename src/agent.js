@@ -14,7 +14,7 @@ This folder is an Omni model. The Omni Branch extension in VS Code keeps it in s
 ## How to change the model
 
 - Edit, create or delete the \`.yaml\` files in this folder. While the folder is on a branch, the extension sends each change to that branch in Omni within a few seconds and runs Omni's validator.
-- Do not write to Omni yourself. No \`omni models yaml-create\`, \`yaml-delete\`, \`create-branch\`, \`delete-branch\`, \`commit\`, \`merge-branch\` or \`refresh\`, and no other command or API call that changes Omni. A write that goes around this folder leaves these files out of date, and the next save conflicts.
+- Do not write to Omni yourself. No \`omni models yaml-create\`, \`yaml-delete\`, \`create-branch\`, \`delete-branch\`, \`commit\`, \`merge-branch\`, \`refresh\`, \`branch-dbt\` or \`dbt-sync\`, and no other command or API call that changes Omni. A write that goes around this folder leaves these files out of date, and the next save conflicts.
 - Never commit or merge. A person does that.
 - Reading through the Omni CLI is fine: \`omni models validate\`, \`omni query run\`, \`omni models yaml-get\`. The model ID and branch ID are in \`.omni/results.json\`.
 - Do not create, edit or delete anything under \`.omni/\`. The one exception is asking for a schema, below.

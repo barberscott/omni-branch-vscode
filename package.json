@@ -2,7 +2,7 @@
   "name": "omni-branch",
   "displayName": "Omni Branch",
   "description": "Work on an Omni model from VS Code: connect a folder to a shared model, switch onto its branches, save, validate and commit through the Omni CLI. A prototype, not an Omni product.",
-  "version": "0.15.0",
+  "version": "0.16.0",
   "publisher": "local",
   "private": true,
   "license": "MIT",
@@ -91,7 +91,7 @@
       },
       {
         "command": "omniBranch.viewAs",
-        "title": "Open this file in another mode (Staged, Merged, \u2026)",
+        "title": "Open this file in another mode (Staged, Merged, …)",
         "category": "Omni",
         "icon": "$(layers)"
       },
@@ -140,6 +140,12 @@
         "title": "Show only the schemas in this folder",
         "category": "Omni",
         "icon": "$(folder-active)"
+      },
+      {
+        "command": "omniBranch.setDbtEnvironment",
+        "title": "Choose this branch’s dbt environment and dbt branch",
+        "icon": "$(server-environment)",
+        "category": "Omni"
       }
     ],
     "menus": {
@@ -269,6 +275,10 @@
         {
           "command": "omniBranch.showFolderSchemas",
           "when": "omniBranch.active && omniBranch.allSchemas"
+        },
+        {
+          "command": "omniBranch.setDbtEnvironment",
+          "when": "omniBranch.active && omniBranch.onBranch"
         }
       ],
       "editor/title": [
@@ -380,6 +390,11 @@
           "command": "omniBranch.showFolderSchemas",
           "when": "view == omniBranch.model && viewItem == omni-section-schemas && omniBranch.allSchemas",
           "group": "1_schema@0"
+        },
+        {
+          "command": "omniBranch.setDbtEnvironment",
+          "when": "view == omniBranch.model && viewItem == dbt-env",
+          "group": "inline"
         }
       ]
     },

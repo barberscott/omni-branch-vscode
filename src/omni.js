@@ -366,8 +366,56 @@ class OmniBranch {
     if (!st.branchId || !st.branchName) return null;
     try {
       const r = await this.cli(['models', 'branch-dbt-get', st.modelId, st.branchName]);
-      return r && r.id ? { name: r.name || null, isDefault: !!r.is_default_environment, deferral: !!r.is_deferral_enabled, targetSchema: r.target_schema || null, targetDatabase: r.target_database || null, gitBranch: r.git_branch || null, manifest: r.manifest_status || null } : null;
+      return r && r.id ? { id: r.id, name: r.name || null, isDefault: !!r.is_default_environment, deferral: !!r.is_deferral_enabled, targetSchema: r.target_schema || null, targetDatabase: r.target_database || null, gitBranch: r.git_branch || null, manifest: r.manifest_status || null } : null;
     } catch (e) { return null; }
+  }
+
+  /** The dbt environments of this model's connection: what a branch can be pointed at. Empty when it has no dbt. */
+  async dbtEnvironments() {
+    const st = this.state;
+    if (!st.connectionId) {
+      const r = await this.cli(['models', 'list', '--model-id', st.modelId]);
+      st.connectionId = ((r.records || [])[0] || {}).connectionId || null;
+      this.save();
+    }
+    if (!st.connectionId) return [];
+    const r = await this.cli(['connections', 'dbt-environments-list', st.connectionId]);
+    return (r.records || []).map(e => ({ id: e.id, name: e.name || null, isDefault: !!e.isDefaultEnvironment, deferral: !!e.isDeferralEnabled, targetSchema: e.targetSchema || null }));
+  }
+
+  /**
+   * Point this branch at a dbt environment and, when given, at the dbt git branch it compiles. The two are set
+   * together and are separate from the Omni branch: any Omni branch can read any environment and any dbt branch.
+   * Then Omni recompiles the dbt models (a background job) and the folder is pulled, since the views of the omni_dbt
+   * schemas follow the environment.
+   * The recompile is not confined to this branch (observed): an environment keeps one set of compiled models, the
+   * last sync decides which dbt branch they come from, and every Omni branch reading that environment follows.
+   */
+  async setDbtEnvironment(envId, gitBranch, onTick = () => {}) {
+    const st = this.state;
+    if (!st.branchId) throw new OmniError('The shared model reads the production dbt environment. Switch to a branch to choose another.');
+    const args = ['models', 'branch-dbt', st.modelId, st.branchName, envId];
+    if (gitBranch) args.push('--dbt-git-branch', gitBranch);
+    await this.cli(args);
+    onTick('set');
+    const job = await this.cli(['models', 'dbt-sync', st.modelId, '--branch-id', st.branchId]);
+    await this.waitForJob(job, 'dbt sync', onTick);
+    const pull = await this.pull();
+    return { jobId: job.jobId, pull, environment: await this.dbtEnvironment() };
+  }
+
+  /** Wait for one of Omni's background jobs (a schema refresh, a dbt sync). */
+  async waitForJob(job, what, onTick = () => {}) {
+    let status = String(job.status || '').toLowerCase(), message = '';
+    const started = Date.now();
+    while (!status.startsWith('complete') && !['failed', 'cancelled', 'error'].includes(status)) {
+      if (Date.now() - started > 15 * 60 * 1000) throw new OmniError(`The ${what} is still running after 15 minutes. Pull later to see its result.`);
+      await new Promise(r => setTimeout(r, 4000));
+      const j = await this.cli(['models', 'jobs-get-status', job.jobId]);
+      status = String(j.state || j.status || '').toLowerCase(); message = j.error_message || '';
+      onTick(status);
+    }
+    if (!status.startsWith('complete')) throw new OmniError(`The ${what} ${status}${message ? `: ${message}` : ''}.`);
   }
 
   /**
@@ -946,16 +994,7 @@ class OmniBranch {
       if (/branch/i.test(e.message) && !this.state.branchId) throw new OmniError(`This connection refreshes the schema on a branch. Switch to a branch to refresh. (${e.message})`, { status: e.status });
       throw e;
     }
-    let status = String(job.status || '').toLowerCase();
-    const started = Date.now();
-    while (!status.startsWith('complete') && !['failed', 'cancelled', 'error'].includes(status)) {
-      if (Date.now() - started > 15 * 60 * 1000) throw new OmniError('The schema refresh is still running after 15 minutes. Pull later to see its result.');
-      await new Promise(r => setTimeout(r, 4000));
-      const j = await this.cli(['models', 'jobs-get-status', job.jobId]);
-      status = String(j.state || j.status || '').toLowerCase();
-      onTick(status);
-    }
-    if (!status.startsWith('complete')) throw new OmniError(`The schema refresh ${status}.`);
+    await this.waitForJob(job, 'schema refresh', onTick);
     const pull = await this.pull();
     return { jobId: job.jobId, pull };
   }

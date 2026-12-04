@@ -224,7 +224,7 @@ class Controller {
     this.group = this.scm.createResourceGroup('changes', 'Branch changes');
     this.group.hideWhenEmpty = false;
     // files that differ from the shared model with nothing stored for them on the branch: not changes to commit
-    this.envGroup = this.scm.createResourceGroup('environment', 'Not from this branch’s edits');
+    this.envGroup = this.scm.createResourceGroup('environment', 'Not from this branch');
     this.envGroup.hideWhenEmpty = true;
     this.context.subscriptions.push(this.scm);
     vscode.commands.executeCommand('setContext', 'omniBranch.active', true);
@@ -308,7 +308,7 @@ class Controller {
     const env = this.dbtEnv && !this.dbtEnv.isDefault ? this.dbtEnv : null;
     const envWhy = env ? `this branch reads the dbt environment ${env.name || env.targetSchema}${env.targetSchema ? ` (${env.targetSchema})` : ''}, and the shared model reads production`
       : 'this branch reads a different dbt environment or schema than the shared model';
-    this.envGroup.label = env ? `From the dbt environment ${env.name || env.targetSchema}, not this branch’s edits` : 'Not from this branch’s edits';
+    this.envGroup.label = env ? `dbt environment: ${env.name || env.targetSchema}` : 'Not from this branch'; // short: the side bar is narrow
     this.envGroup.resourceStates = fromEnv.map(c => {
       const file = this.uri(c.file), base = file.with({ scheme: BASE_SCHEME });
       return {
@@ -806,6 +806,58 @@ class Controller {
   }
 
   /** Refresh the schema from the database, on the branch when on one. */
+  /**
+   * Choose the dbt environment this branch reads and the dbt git branch that environment compiles. Both are set on
+   * the Omni branch and are apart from it: any Omni branch can read any environment and any dbt branch.
+   * `pick` skips the questions: { environment: name or id, gitBranch: name or '' for Omni's default, confirmed: true }.
+   */
+  async setDbtEnvironment(pick) {
+    if (!this.omni.onBranch()) { vscode.window.showInformationMessage('The shared model reads the production dbt environment. Switch to a branch to choose another.'); return; }
+    if (this.dirtyDocs().length) { vscode.window.showWarningMessage('Save or revert your open edits before changing the dbt environment.'); return; }
+    let envs, cur;
+    try { [envs, cur] = await Promise.all([this.omni.dbtEnvironments(), this.omni.dbtEnvironment()]); }
+    catch (e) { vscode.window.showErrorMessage(`Omni: ${e.message}`); return; }
+    if (!envs.length) { vscode.window.showInformationMessage('This model’s connection has no dbt environments.'); return; }
+    const branch = this.omni.state.branchName;
+    let chosen = pick && pick.environment ? envs.find(e => e.id === pick.environment || e.name === pick.environment) : null;
+    if (pick && pick.environment && !chosen) { vscode.window.showErrorMessage(`Omni: no dbt environment named ${pick.environment}.`); return; }
+    if (!chosen) {
+      const items = envs.map(e => ({ label: e.name || e.targetSchema || e.id, env: e,
+        description: [e.targetSchema, e.isDefault ? 'production' : '', e.deferral ? 'other models from production' : '', cur && cur.id === e.id ? 'current' : ''].filter(Boolean).join(', ') }));
+      const p = await vscode.window.showQuickPick(items, { placeHolder: `dbt environment for the Omni branch ${branch}`, matchOnDescription: true });
+      if (!p) return;
+      chosen = p.env;
+    }
+    let git = pick && pick.gitBranch !== undefined ? pick.gitBranch : undefined;
+    if (git === undefined) {
+      git = await vscode.window.showInputBox({
+        prompt: `dbt git branch that ${chosen.name} compiles on the Omni branch ${branch}`,
+        value: cur && cur.gitBranch ? cur.gitBranch : '',
+        placeHolder: 'Empty for Omni’s default: a dbt branch named after the Omni branch, or the dbt repository’s default',
+      });
+      if (git === undefined) return; // cancelled
+    }
+    git = String(git || '').trim() || null;
+    // Observed: an environment keeps one set of compiled dbt models, and the last sync decides which dbt branch they
+    // come from. So this reaches every Omni branch that reads the same environment, not only this one.
+    if (!(pick && pick.confirmed)) {
+      const go = await vscode.window.showWarningMessage(`Recompile the dbt environment ${chosen.name}${git ? ` from the dbt branch ${git}` : ''}?`, { modal: true,
+        detail: `Omni keeps one set of compiled dbt models for each environment. Recompiling ${chosen.name} changes what every Omni branch that reads it shows, not only ${branch}. Use an environment of your own when others share this one.` }, 'Recompile');
+      if (!go) return;
+    }
+    return this.queue(`Setting the dbt environment to ${chosen.name}`, async () => {
+      const r = await this.omni.setDbtEnvironment(chosen.id, git, status => this.log(`dbt environment: ${status}`));
+      const e = r.environment || {};
+      this.dbtEnvKey = null; // read again with the schema list
+      await this.schemaStates('names').catch(() => {});
+      this.refresh();
+      this.scheduleValidate();
+      this.log(`dbt environment for ${branch}: ${e.name}, dbt branch ${e.gitBranch}. ${r.pull.written.length} file(s) changed, ${r.pull.removed.length} removed`);
+      vscode.window.showInformationMessage(`${branch} now reads the dbt environment ${e.name || chosen.name}${e.gitBranch ? `, dbt branch ${e.gitBranch}` : ''}: ${r.pull.written.length} file(s) changed, ${r.pull.removed.length} removed.`);
+      return r;
+    }, true);
+  }
+
   async refreshSchema(confirm = true) {
     const a = this.access;
     if (a && a.known && !a.canRefresh) { vscode.window.showWarningMessage(`A schema refresh needs the Connection Admin role on this model. This sign-in has ${a.role || 'no model role'}.`); return; }
@@ -1020,9 +1072,11 @@ class Controller {
             if (e && rows.some(r => r.virtual === 'dbt')) {
               const it = noteItem('env:dbt', `dbt environment: ${e.name || e.targetSchema || 'unnamed'}`);
               it.iconPath = new vscode.ThemeIcon('server-environment');
-              it.description = e.isDefault ? 'production' : [e.targetSchema, e.deferral ? 'other models from production' : ''].filter(Boolean).join(', ');
-              it.tooltip = e.isDefault ? 'This branch has no dbt environment of its own, so its omni_dbt schemas read production, as the shared model does.'
-                : `This branch’s omni_dbt schemas read the dbt environment ${e.name || ''}: target schema ${[e.targetDatabase, e.targetSchema].filter(Boolean).join('.')}, dbt git branch ${e.gitBranch || 'not set'}.${e.deferral ? ' Models not built there are read from production.' : ''} A view can differ from the shared model for this reason alone: the changes list shows those apart from the branch’s own changes.`;
+              it.description = [e.isDefault ? 'production' : e.targetSchema, e.gitBranch ? `dbt branch ${e.gitBranch}` : '', !e.isDefault && e.deferral ? 'other models from production' : ''].filter(Boolean).join(', ');
+              it.contextValue = 'dbt-env';
+              it.command = { command: 'omniBranch.setDbtEnvironment', title: 'Choose the dbt environment and dbt branch' };
+              it.tooltip = e.isDefault ? `This branch has no dbt environment of its own, so its omni_dbt schemas read production, as the shared model does (dbt git branch ${e.gitBranch || 'not set'}). Click to choose another environment or dbt branch.`
+                : `This branch’s omni_dbt schemas read the dbt environment ${e.name || ''}: target schema ${[e.targetDatabase, e.targetSchema].filter(Boolean).join('.')}, dbt git branch ${e.gitBranch || 'not set'}.${e.deferral ? ' Models not built there are read from production.' : ''} A view can differ from the shared model for this reason alone: the changes list shows those apart from the branch’s own changes. Click to choose another environment or dbt branch.`;
               rows.unshift(it);
             }
             return rows;
@@ -1247,6 +1301,7 @@ function activate(context) {
   reg('omniBranch.deleteRemote', need(a => ctl.deleteRemote(a)));
   reg('omniBranch.revertFile', need(a => ctl.revertFile(a)));
   reg('omniBranch.refreshSchema', need(() => ctl.refreshSchema()));
+  reg('omniBranch.setDbtEnvironment', need(() => ctl.setDbtEnvironment()));
   reg('omniBranch.merge', need(() => ctl.merge()));
   reg('omniBranch.openInOmni', need(() => ctl.openInOmni()));
   reg('omniBranch.loadSchema', need(a => ctl.loadSchema(a && a.schema)));

@@ -4,6 +4,8 @@ Work on an Omni model from VS Code's Source Control panel. A folder is connected
 switch onto its branches from the status bar. Everything goes through the Omni CLI, and reads and writes follow
 the rules in `omni-agent-skills`. This is a prototype for trying the idea. It is not an Omni product.
 
+For a quick look, see [a tour in pictures](docs/tour.md).
+
 ## What it does
 
 | In VS Code | What happens |
@@ -20,12 +22,13 @@ the rules in `omni-agent-skills`. This is a prototype for trying the idea. It is
 | Right-click a changed or deleted file, **Revert to the shared model's version** | Drops everything the branch stores for that file, a delete included |
 | A save Omni refuses (a misspelled key, an empty file) | An error on the file in the Problems panel. Nothing reaches the branch |
 | After each save on a branch | Omni's model validator runs, and its errors show in the Problems panel on the line of the field |
-| Source Control panel | **Branch changes**: files the branch stores a change to. Click one for a diff. Below it, when there are any, the files that differ from the shared model with nothing stored for them on the branch, named for the dbt environment when that is the reason. Those are not changes: there is nothing in them to revert, commit or merge |
+| Source Control panel | **Branch changes**: files the branch stores a change to. Click one for a diff. Below it, when there are any, the files that differ from the shared model with nothing stored for them on the branch, under the name of the dbt environment when that is the reason. Those are not changes: there is nothing in them to revert, commit or merge |
 | Sync button, or **Omni: Pull from Omni** | Fetches again. Files with edits that are not in Omni are left alone |
 | A save to a file someone else changed on the branch | Refused as a conflict. You choose whether to take Omni's version |
 | Commit message box, then Commit | Runs `omni models commit`, which pushes the branch to git, and offers the pull request page and the branch in Omni |
 | **Omni: Merge branch into the shared model** | Shown only where the model does not require a pull request and the sign-in may merge. Asks first, with a choice to delete the branch after |
 | Database button, **Omni: Refresh schema from the database** | Shown only to a Connection Admin. Runs on the branch when on one, waits for the job, then pulls |
+| Click the **dbt environment** row under Virtual schemas, or **Omni: Choose this branch's dbt environment and dbt branch** | On a branch of a model with dbt: pick one of the connection's dbt environments, then the dbt git branch it compiles (empty for Omni's default). The two are set on the Omni branch and are apart from it, so any Omni branch can read any environment and any dbt branch. Omni recompiles the dbt models and the folder is pulled. It asks first, because the recompile reaches every Omni branch that reads the same environment |
 | `Combined` in the status bar, or **Omni: Open this file in another mode** | On a branch, opens an editable Staged or Merged copy beside the Combined file. Saving the copy writes that layer and updates the folder. Model and Fully resolved open read only |
 | A file `extends` brings content into: a view or topic with `extends:`, or any file in a model that extends another (a spoke on a hub) | Held fully resolved, automatically: its own content plus what it inherits, including files only the extended model defines. The status bar says `Fully resolved` for such a file. A save stores only what differs from the inherited definition |
 | A fully resolved save Omni refuses (a file with `extends` on a field or an inline view) | Reported on the file, with nothing stored, and an offer to open an editable Combined copy that takes only the change |
@@ -51,6 +54,7 @@ the rules in `omni-agent-skills`. This is a prototype for trying the idea. It is
 - **A view the branch stores in a schema Omni has not loaded** comes back in the branch's read and not in the shared model's. Its shared copy is read by schema name, so it shows as a change that can be diffed and reverted.
 - **Virtual schemas read and save like any other schema.** Which ones are virtual follows Omni's own rule: a name that starts with `omni_dbt`, or a name under `dynamic_schemas` in the model file. A view in a dynamic schema and the view it copies are two files, and a change saved to one does not appear in the other.
 - **A branch can differ from the shared model without storing a change.** A branch that reads a dbt development environment gets that environment's views (another `target_schema`, columns built only there), and a branch can have its own schema. A file that differs, is in step with Omni, and has nothing in the branch's Staged read is listed apart from the branch's changes.
+- **A dbt environment keeps one set of compiled models.** Observed: after a dbt sync on one Omni branch, another Omni branch reading the same environment showed the newly compiled dbt branch's models, and branches that defer to production followed a recompile of production. Choosing an environment or dbt branch here runs that sync, so it asks first.
 - **Omni's plain read returns only the schemas it has loaded.** A schema whose views drop out of that read (after a schema refresh on a branch, for one) is read by name from then on, so its files stay in the folder.
 - **The layer view compares reads.** No read says which layer a line is from. Staged holds only what the branch stores, the Model read only what the shared model stores, Combined adds the schema, and Fully resolved adds what `extends` brings in. A property's line carries the layer that stores it; a field's own line carries the earliest layer with anything under it. The view costs one extra read of the model per pull and one small read per save, made only while it is on.
 - **Protection follows the model.** The extension reads the model's git settings and the sign-in's permissions. The shared model is never written from here: changes go to a branch, then a pull request or a merge.
