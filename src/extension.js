@@ -988,8 +988,8 @@ function activate(context) {
   reg('omniBranch.openInOmni', need(() => ctl.openInOmni()));
   reg('omniBranch.loadSchema', need(a => ctl.loadSchema(a && a.schema)));
   reg('omniBranch.refreshSchemas', need(() => { ctl.schemas = null; ctl.schemasP = null; ctl.schemaTree.fire(); }));
-  // the same list twice: under the files in the Explorer, and in the Source Control panel
-  for (const id of ['omniBranch.schemas', 'omniBranch.schemasExplorer']) {
+  // one list, collapsed in the Source Control panel; the "Load a schema" command and an agent's request file do the same job
+  for (const id of ['omniBranch.schemas']) {
     context.subscriptions.push(vscode.window.registerTreeDataProvider(id, {
       get onDidChangeTreeData() { return ctl ? ctl.schemaProvider().onDidChangeTreeData : undefined; },
       getTreeItem: x => x,

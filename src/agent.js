@@ -57,7 +57,7 @@ The folder holds only some of the connection's schemas. \`.omni/schemas.json\` l
   - \`unknown schema\`: the name is not in \`.omni/schemas.json\`.
   - \`failed\`: \`message\` says why. Tell the person.
 - Do not create a view file for a database table yourself. Load its schema.
-- If \`.omni/schemas.json\` is missing, ask the person to open the "Omni Schemas" list in VS Code.
+- If \`.omni/schemas.json\` is missing, ask the person to run "Omni: Load a schema into this folder" in VS Code.
 `;
 
 const FILES = { 'AGENTS.md': `${MARK}\n${TEXT}`, 'CLAUDE.md': `${MARK}\n@AGENTS.md\n` };
