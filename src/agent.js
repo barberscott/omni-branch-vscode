@@ -56,8 +56,8 @@ The folder holds only some of the connection's schemas. \`.omni/schemas.json\` l
   - \`no views\`: Omni has no views for this schema. Tell the person.
   - \`unknown schema\`: the name is not in \`.omni/schemas.json\`.
   - \`failed\`: \`message\` says why. Tell the person.
-- A schema named under \`snapshots\` in \`.omni/schemas.json\` was read once, at the time shown, and a pull does not refresh it. Its files can be edited like any other, and a save is still checked against Omni.
 - Do not create a view file for a database table yourself. Load its schema.
+- \`virtual\` in \`.omni/schemas.json\`, when it is there, names the schemas Omni makes: the \`omni_dbt\` ones from dbt models, and the ones the model file declares under \`dynamic_schemas\`, each a copy of another schema. Their views are files like any other and are edited the same way. A view in a dynamic schema and the view it copies are two files: a change saved to one does not appear in the other.
 - If \`.omni/schemas.json\` is missing, ask the person to run "Omni: Reload the list of schemas" in VS Code.
 `;
 

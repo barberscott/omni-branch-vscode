@@ -2,7 +2,7 @@
   "name": "omni-branch",
   "displayName": "Omni Branch",
   "description": "Work on an Omni model from VS Code: connect a folder to a shared model, switch onto its branches, save, validate and commit through the Omni CLI. A prototype, not an Omni product.",
-  "version": "0.11.0",
+  "version": "0.15.0",
   "publisher": "local",
   "private": true,
   "license": "MIT",
@@ -114,16 +114,32 @@
         "icon": "$(symbol-color)"
       },
       {
-        "command": "omniBranch.loadAllSchemas",
-        "title": "Bring every schema into this folder (one-off snapshot)",
+        "command": "omniBranch.newFile",
+        "title": "New model file",
         "category": "Omni",
-        "icon": "$(cloud-download)"
+        "icon": "$(new-file)"
       },
       {
-        "command": "omniBranch.dropSnapshot",
-        "title": "Take the snapshot schemas out of this folder",
+        "command": "omniBranch.renameFile",
+        "title": "Rename",
+        "category": "Omni"
+      },
+      {
+        "command": "omniBranch.unloadSchema",
+        "title": "Take this schema out of the folder",
+        "category": "Omni"
+      },
+      {
+        "command": "omniBranch.showAllSchemas",
+        "title": "Show every schema on the connection",
         "category": "Omni",
-        "icon": "$(clear-all)"
+        "icon": "$(cloud)"
+      },
+      {
+        "command": "omniBranch.showFolderSchemas",
+        "title": "Show only the schemas in this folder",
+        "category": "Omni",
+        "icon": "$(folder-active)"
       }
     ],
     "menus": {
@@ -235,12 +251,24 @@
           "when": "omniBranch.active"
         },
         {
-          "command": "omniBranch.loadAllSchemas",
+          "command": "omniBranch.renameFile",
+          "when": "false"
+        },
+        {
+          "command": "omniBranch.unloadSchema",
+          "when": "false"
+        },
+        {
+          "command": "omniBranch.newFile",
           "when": "omniBranch.active"
         },
         {
-          "command": "omniBranch.dropSnapshot",
-          "when": "omniBranch.active"
+          "command": "omniBranch.showAllSchemas",
+          "when": "omniBranch.active && !omniBranch.allSchemas"
+        },
+        {
+          "command": "omniBranch.showFolderSchemas",
+          "when": "omniBranch.active && omniBranch.allSchemas"
         }
       ],
       "editor/title": [
@@ -252,26 +280,106 @@
       ],
       "view/title": [
         {
-          "command": "omniBranch.loadAllSchemas",
-          "when": "view == omniBranch.schemas",
+          "command": "omniBranch.switchBranch",
+          "when": "view == omniBranch.model",
+          "group": "navigation@0"
+        },
+        {
+          "command": "omniBranch.newFile",
+          "when": "view == omniBranch.model",
           "group": "navigation@1"
         },
         {
-          "command": "omniBranch.refreshSchemas",
-          "when": "view == omniBranch.schemas",
+          "command": "omniBranch.pull",
+          "when": "view == omniBranch.model",
           "group": "navigation@2"
         },
         {
-          "command": "omniBranch.dropSnapshot",
-          "when": "view == omniBranch.schemas",
-          "group": "1_snapshot"
+          "command": "omniBranch.refreshSchemas",
+          "when": "view == omniBranch.model",
+          "group": "1_schemas@1"
+        },
+        {
+          "command": "omniBranch.showAllSchemas",
+          "when": "view == omniBranch.model && !omniBranch.allSchemas",
+          "group": "1_schemas@0"
+        },
+        {
+          "command": "omniBranch.showFolderSchemas",
+          "when": "view == omniBranch.model && omniBranch.allSchemas",
+          "group": "1_schemas@0"
         }
       ],
       "view/item/context": [
         {
           "command": "omniBranch.loadSchema",
-          "when": "view == omniBranch.schemas && viewItem == schema",
+          "when": "view == omniBranch.model && viewItem =~ /^schema(-partly)?$/",
           "group": "inline"
+        },
+        {
+          "command": "omniBranch.loadSchema",
+          "when": "view == omniBranch.model && viewItem =~ /^schema(-partly)?$/",
+          "group": "1_schema@1"
+        },
+        {
+          "command": "omniBranch.unloadSchema",
+          "when": "view == omniBranch.model && viewItem == schema-held",
+          "group": "1_schema@2"
+        },
+        {
+          "command": "omniBranch.newFile",
+          "when": "view == omniBranch.model && viewItem =~ /^(schema-here|schema-held|schema-partly|omni-folder|omni-section-topics|omni-section-composite|omni-section-schemas)$/",
+          "group": "2_new"
+        },
+        {
+          "command": "omniBranch.newFile",
+          "when": "view == omniBranch.model && viewItem =~ /^omni-section-(topics|composite|schemas)$/",
+          "group": "inline"
+        },
+        {
+          "command": "omniBranch.viewAs",
+          "when": "view == omniBranch.model && viewItem =~ /^omni-(file|settings)$/",
+          "group": "1_open@1"
+        },
+        {
+          "command": "omniBranch.renameFile",
+          "when": "view == omniBranch.model && viewItem == omni-file",
+          "group": "2_edit@1"
+        },
+        {
+          "command": "omniBranch.deleteRemote",
+          "when": "view == omniBranch.model && viewItem == omni-file && omniBranch.onBranch",
+          "group": "2_edit@2"
+        },
+        {
+          "command": "omniBranch.revertFile",
+          "when": "view == omniBranch.model && viewItem =~ /^omni-(file|settings)$/ && omniBranch.onBranch",
+          "group": "3_branch@1"
+        },
+        {
+          "command": "omniBranch.takeRemote",
+          "when": "view == omniBranch.model && viewItem =~ /^omni-(file|settings)$/",
+          "group": "3_branch@2"
+        },
+        {
+          "command": "omniBranch.showAllSchemas",
+          "when": "view == omniBranch.model && viewItem == omni-section-schemas && !omniBranch.allSchemas",
+          "group": "inline"
+        },
+        {
+          "command": "omniBranch.showFolderSchemas",
+          "when": "view == omniBranch.model && viewItem == omni-section-schemas && omniBranch.allSchemas",
+          "group": "inline"
+        },
+        {
+          "command": "omniBranch.showAllSchemas",
+          "when": "view == omniBranch.model && viewItem == omni-section-schemas && !omniBranch.allSchemas",
+          "group": "1_schema@0"
+        },
+        {
+          "command": "omniBranch.showFolderSchemas",
+          "when": "view == omniBranch.model && viewItem == omni-section-schemas && omniBranch.allSchemas",
+          "group": "1_schema@0"
         }
       ]
     },
@@ -316,14 +424,29 @@
       }
     },
     "views": {
-      "explorer": [
+      "omni": [
         {
-          "id": "omniBranch.schemas",
-          "name": "Omni Schemas Not in This Folder",
-          "when": "omniBranch.active"
+          "id": "omniBranch.model",
+          "name": "Model"
         }
       ]
-    }
+    },
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "omni",
+          "title": "Omni",
+          "icon": "media/omni.svg"
+        }
+      ]
+    },
+    "viewsWelcome": [
+      {
+        "view": "omniBranch.model",
+        "contents": "This folder is not connected to an Omni model.\n[Connect this folder to a model](command:omniBranch.init)",
+        "when": "!omniBranch.active"
+      }
+    ]
   },
   "scripts": {
     "test": "node test/layers-unit.js",
