@@ -1,0 +1,315 @@
+{
+  "name": "omni-branch",
+  "displayName": "Omni Branch",
+  "description": "Work on an Omni model from VS Code: connect a folder to a shared model, switch onto its branches, save, validate and commit through the Omni CLI. A prototype, not an Omni product.",
+  "version": "0.9.0",
+  "publisher": "local",
+  "private": true,
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "SCM Providers"
+  ],
+  "main": "./src/extension.js",
+  "activationEvents": [
+    "workspaceContains:.omni/state.json",
+    "onCommand:omniBranch.init"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "command": "omniBranch.init",
+        "title": "Connect this folder to a model",
+        "category": "Omni"
+      },
+      {
+        "command": "omniBranch.pull",
+        "title": "Pull from Omni",
+        "category": "Omni",
+        "icon": "$(sync)"
+      },
+      {
+        "command": "omniBranch.switchBranch",
+        "title": "Switch branch",
+        "category": "Omni",
+        "icon": "$(git-branch)"
+      },
+      {
+        "command": "omniBranch.validate",
+        "title": "Validate the branch",
+        "category": "Omni",
+        "icon": "$(check-all)"
+      },
+      {
+        "command": "omniBranch.commit",
+        "title": "Commit and push the branch to git",
+        "category": "Omni",
+        "icon": "$(cloud-upload)"
+      },
+      {
+        "command": "omniBranch.takeRemote",
+        "title": "Replace with Omni's version",
+        "category": "Omni",
+        "icon": "$(discard)"
+      },
+      {
+        "command": "omniBranch.deleteRemote",
+        "title": "Delete from the branch",
+        "category": "Omni",
+        "icon": "$(trash)"
+      },
+      {
+        "command": "omniBranch.showLog",
+        "title": "Show log",
+        "category": "Omni"
+      },
+      {
+        "command": "omniBranch.revertFile",
+        "title": "Revert to the shared model's version",
+        "category": "Omni",
+        "icon": "$(history)"
+      },
+      {
+        "command": "omniBranch.refreshSchema",
+        "title": "Refresh schema from the database",
+        "category": "Omni",
+        "icon": "$(database)"
+      },
+      {
+        "command": "omniBranch.merge",
+        "title": "Merge branch into the shared model",
+        "category": "Omni",
+        "icon": "$(git-merge)"
+      },
+      {
+        "command": "omniBranch.openInOmni",
+        "title": "Open in Omni",
+        "category": "Omni",
+        "icon": "$(link-external)"
+      },
+      {
+        "command": "omniBranch.viewAs",
+        "title": "Open this file in another mode (Staged, Merged, \u2026)",
+        "category": "Omni",
+        "icon": "$(layers)"
+      },
+      {
+        "command": "omniBranch.loadSchema",
+        "title": "Load a schema into this folder",
+        "category": "Omni",
+        "icon": "$(folder-library)"
+      },
+      {
+        "command": "omniBranch.refreshSchemas",
+        "title": "Reload the list of schemas",
+        "category": "Omni",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "omniBranch.toggleLayers",
+        "title": "Show or hide where each line comes from (layers)",
+        "category": "Omni",
+        "icon": "$(symbol-color)"
+      }
+    ],
+    "menus": {
+      "scm/title": [
+        {
+          "command": "omniBranch.commit",
+          "when": "scmProvider == omni",
+          "group": "navigation@1"
+        },
+        {
+          "command": "omniBranch.pull",
+          "when": "scmProvider == omni",
+          "group": "navigation@2"
+        },
+        {
+          "command": "omniBranch.validate",
+          "when": "scmProvider == omni",
+          "group": "navigation@3"
+        },
+        {
+          "command": "omniBranch.refreshSchema",
+          "when": "scmProvider == omni && omniBranch.canRefresh",
+          "group": "navigation@4"
+        },
+        {
+          "command": "omniBranch.switchBranch",
+          "when": "scmProvider == omni",
+          "group": "navigation@0"
+        },
+        {
+          "command": "omniBranch.merge",
+          "when": "scmProvider == omni && omniBranch.canMerge",
+          "group": "1_branch@2"
+        },
+        {
+          "command": "omniBranch.openInOmni",
+          "when": "scmProvider == omni",
+          "group": "1_branch@3"
+        },
+        {
+          "command": "omniBranch.loadSchema",
+          "when": "scmProvider == omni",
+          "group": "1_branch@4"
+        },
+        {
+          "command": "omniBranch.showLog",
+          "when": "scmProvider == omni",
+          "group": "2_log"
+        },
+        {
+          "command": "omniBranch.toggleLayers",
+          "when": "scmProvider == omni",
+          "group": "1_branch@5"
+        }
+      ],
+      "scm/resourceState/context": [
+        {
+          "command": "omniBranch.takeRemote",
+          "when": "scmProvider == omni && scmResourceState =~ /^(added|modified|deleted|deleted-shared)$/",
+          "group": "inline"
+        },
+        {
+          "command": "omniBranch.revertFile",
+          "when": "scmProvider == omni && omniBranch.onBranch && scmResourceState =~ /^(modified|removed|deleted-shared)$/",
+          "group": "1_modification@1"
+        },
+        {
+          "command": "omniBranch.deleteRemote",
+          "when": "scmProvider == omni && omniBranch.onBranch && scmResourceState =~ /^(added|modified|deleted|deleted-shared)$/",
+          "group": "1_modification@2"
+        },
+        {
+          "command": "omniBranch.viewAs",
+          "when": "scmProvider == omni && scmResourceState =~ /^(added|modified)$/",
+          "group": "2_view"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "omniBranch.takeRemote",
+          "when": "omniBranch.active"
+        },
+        {
+          "command": "omniBranch.deleteRemote",
+          "when": "omniBranch.active && omniBranch.onBranch"
+        },
+        {
+          "command": "omniBranch.revertFile",
+          "when": "omniBranch.active && omniBranch.onBranch"
+        },
+        {
+          "command": "omniBranch.refreshSchema",
+          "when": "omniBranch.active && omniBranch.canRefresh"
+        },
+        {
+          "command": "omniBranch.merge",
+          "when": "omniBranch.active && omniBranch.canMerge"
+        },
+        {
+          "command": "omniBranch.openInOmni",
+          "when": "omniBranch.active"
+        },
+        {
+          "command": "omniBranch.viewAs",
+          "when": "omniBranch.active"
+        },
+        {
+          "command": "omniBranch.toggleLayers",
+          "when": "omniBranch.active"
+        }
+      ],
+      "editor/title": [
+        {
+          "command": "omniBranch.viewAs",
+          "when": "omniBranch.active && resourceExtname == .yaml && resourceScheme == file",
+          "group": "navigation"
+        }
+      ],
+      "view/title": [
+        {
+          "command": "omniBranch.refreshSchemas",
+          "when": "view =~ /^omniBranch\\.schemas/",
+          "group": "navigation"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "omniBranch.loadSchema",
+          "when": "view =~ /^omniBranch\\.schemas/ && viewItem == schema",
+          "group": "inline"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "Omni Branch",
+      "properties": {
+        "omniBranch.cliPath": {
+          "type": "string",
+          "default": "omni",
+          "description": "Path to the Omni CLI."
+        },
+        "omniBranch.profile": {
+          "type": "string",
+          "default": "",
+          "description": "Omni CLI profile to use. Empty uses the CLI's default profile."
+        },
+        "omniBranch.validateOnSave": {
+          "type": "boolean",
+          "default": true,
+          "description": "Run Omni's model validator after each save and show the results in the Problems panel."
+        },
+        "omniBranch.pullOnOpen": {
+          "type": "boolean",
+          "default": true,
+          "description": "Pull from Omni when the folder opens."
+        },
+        "omniBranch.watchFiles": {
+          "type": "boolean",
+          "default": true,
+          "description": "Send model files changed on disk by another program, such as a coding agent, the same way as a save from the editor."
+        },
+        "omniBranch.agentFiles": {
+          "type": "boolean",
+          "default": true,
+          "description": "Write AGENTS.md and CLAUDE.md into the folder, telling a coding agent how to work on the model here. A file you have made your own is left alone."
+        },
+        "omniBranch.sendDeletes": {
+          "type": "boolean",
+          "default": true,
+          "description": "When a model file is deleted in this folder while on a branch, delete it from the branch in Omni too. More than five at once asks first."
+        }
+      }
+    },
+    "views": {
+      "explorer": [
+        {
+          "id": "omniBranch.schemasExplorer",
+          "name": "Omni Schemas",
+          "when": "omniBranch.active"
+        }
+      ],
+      "scm": [
+        {
+          "id": "omniBranch.schemas",
+          "name": "Omni Schemas",
+          "when": "omniBranch.active",
+          "visibility": "collapsed"
+        }
+      ]
+    }
+  },
+  "scripts": {
+    "test": "node test/layers-unit.js",
+    "package": "npx --yes @vscode/vsce package --no-dependencies"
+  },
+  "author": "Scott Barber",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/barberscott/omni-branch-vscode.git"
+  }
+}
