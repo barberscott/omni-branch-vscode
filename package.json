@@ -2,7 +2,7 @@
   "name": "omni-branch",
   "displayName": "Omni Branch",
   "description": "Work on an Omni model from VS Code: connect a folder to a shared model, switch onto its branches, save, validate and commit through the Omni CLI. A prototype, not an Omni product.",
-  "version": "0.16.0",
+  "version": "0.17.0",
   "publisher": "local",
   "private": true,
   "license": "MIT",
@@ -146,6 +146,12 @@
         "title": "Choose this branch’s dbt environment and dbt branch",
         "icon": "$(server-environment)",
         "category": "Omni"
+      },
+      {
+        "command": "omniBranch.dbtSync",
+        "title": "Recompile this branch’s dbt environment",
+        "category": "Omni",
+        "icon": "$(sync)"
       }
     ],
     "menus": {
@@ -279,6 +285,10 @@
         {
           "command": "omniBranch.setDbtEnvironment",
           "when": "omniBranch.active && omniBranch.onBranch"
+        },
+        {
+          "command": "omniBranch.dbtSync",
+          "when": "omniBranch.active && omniBranch.onBranch"
         }
       ],
       "editor/title": [
@@ -395,6 +405,11 @@
           "command": "omniBranch.setDbtEnvironment",
           "when": "view == omniBranch.model && viewItem == dbt-env",
           "group": "inline"
+        },
+        {
+          "command": "omniBranch.dbtSync",
+          "when": "view == omniBranch.model && viewItem == dbt-env",
+          "group": "inline@2"
         }
       ]
     },

@@ -386,18 +386,28 @@ class OmniBranch {
   /**
    * Point this branch at a dbt environment and, when given, at the dbt git branch it compiles. The two are set
    * together and are separate from the Omni branch: any Omni branch can read any environment and any dbt branch.
-   * Then Omni recompiles the dbt models (a background job) and the folder is pulled, since the views of the omni_dbt
-   * schemas follow the environment.
-   * The recompile is not confined to this branch (observed): an environment keeps one set of compiled models, the
-   * last sync decides which dbt branch they come from, and every Omni branch reading that environment follows.
+   * This is a setting on this branch alone (observed: other branches reading the environment did not move). Nothing
+   * is recompiled: the branch reads the environment's models as they were last compiled. The folder is pulled,
+   * since the views of the omni_dbt schemas follow the environment.
    */
-  async setDbtEnvironment(envId, gitBranch, onTick = () => {}) {
+  async setDbtEnvironment(envId, gitBranch) {
     const st = this.state;
     if (!st.branchId) throw new OmniError('The shared model reads the production dbt environment. Switch to a branch to choose another.');
     const args = ['models', 'branch-dbt', st.modelId, st.branchName, envId];
     if (gitBranch) args.push('--dbt-git-branch', gitBranch);
     await this.cli(args);
-    onTick('set');
+    const pull = await this.pull();
+    return { pull, environment: await this.dbtEnvironment() };
+  }
+
+  /**
+   * Recompile the dbt environment this branch reads, from the dbt git branch set on this branch, then pull.
+   * Not confined to this branch (observed): an environment keeps one set of compiled models, the last sync decides
+   * which dbt branch they come from, and every Omni branch reading that environment follows.
+   */
+  async dbtSync(onTick = () => {}) {
+    const st = this.state;
+    if (!st.branchId) throw new OmniError('Switch to a branch to recompile its dbt environment.');
     const job = await this.cli(['models', 'dbt-sync', st.modelId, '--branch-id', st.branchId]);
     await this.waitForJob(job, 'dbt sync', onTick);
     const pull = await this.pull();
