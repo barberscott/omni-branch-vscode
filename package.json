@@ -2,7 +2,7 @@
   "name": "omni-branch",
   "displayName": "Omni Branch",
   "description": "Work on an Omni model from VS Code: connect a folder to a shared model, switch onto its branches, save, validate and commit through the Omni CLI. A prototype, not an Omni product.",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "publisher": "local",
   "private": true,
   "license": "MIT",
@@ -112,6 +112,18 @@
         "title": "Show or hide where each line comes from (layers)",
         "category": "Omni",
         "icon": "$(symbol-color)"
+      },
+      {
+        "command": "omniBranch.loadAllSchemas",
+        "title": "Bring every schema into this folder (one-off snapshot)",
+        "category": "Omni",
+        "icon": "$(cloud-download)"
+      },
+      {
+        "command": "omniBranch.dropSnapshot",
+        "title": "Take the snapshot schemas out of this folder",
+        "category": "Omni",
+        "icon": "$(clear-all)"
       }
     ],
     "menus": {
@@ -221,6 +233,14 @@
         {
           "command": "omniBranch.toggleLayers",
           "when": "omniBranch.active"
+        },
+        {
+          "command": "omniBranch.loadAllSchemas",
+          "when": "omniBranch.active"
+        },
+        {
+          "command": "omniBranch.dropSnapshot",
+          "when": "omniBranch.active"
         }
       ],
       "editor/title": [
@@ -232,9 +252,19 @@
       ],
       "view/title": [
         {
+          "command": "omniBranch.loadAllSchemas",
+          "when": "view == omniBranch.schemas",
+          "group": "navigation@1"
+        },
+        {
           "command": "omniBranch.refreshSchemas",
           "when": "view == omniBranch.schemas",
-          "group": "navigation"
+          "group": "navigation@2"
+        },
+        {
+          "command": "omniBranch.dropSnapshot",
+          "when": "view == omniBranch.schemas",
+          "group": "1_snapshot"
         }
       ],
       "view/item/context": [

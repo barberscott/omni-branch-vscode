@@ -336,34 +336,38 @@ class OmniBranch {
 
   /**
    * Where each of the connection's schemas stands for this folder. Omni reports only schema names, so the state is
-   * worked out from reads:
-   *   here    its views are in the folder
-   *   partly  the folder has only the views the shared model or the branch stores. Omni has not loaded the schema,
-   *           and its plain read returns just those views (tested: 1 of 32 after one branch edit)
+   * worked out by counting:
+   *   here    all of its views are in the folder
+   *   partly  the folder has some of them. Omni has not loaded the schema, and its plain read returns only the views
+   *           something has put in use: one the shared model or a branch stores a change to (tested: 1 of 32 after
+   *           one branch edit), or however else a single view came into the model
    *   absent  none of its views are in the folder
-   * Costs the model's own layer, the branch's on a branch, and one read by name per schema that might be partly here.
+   * A schema's full count comes from a read by name, made once and again only when the number of its views in the
+   * folder changes. Nothing is assumed about why a view is here, so one view put in use any way reads as partly.
    */
   async schemaStates({ fresh = false } = {}) {
-    const st = this.state, key = `${st.modelId}:${st.branchId || ''}`;
-    if (fresh || !this.schemaCache || this.schemaCache.key !== key) this.schemaCache = { key, names: await this.listSchemas() };
-    const [model, staged] = await Promise.all([this.fetch(null, null, 'extension'), st.branchId ? this.fetch(st.branchId, null, 'staged') : Promise.resolve({ files: {} })]);
+    const st = this.state, key = st.branchId || 'shared';
+    if (fresh || !this.schemaCache || this.schemaCache.key !== `${st.modelId}:${key}`) this.schemaCache = { key: `${st.modelId}:${key}`, names: await this.listSchemas() };
+    if (fresh) st.schemaTotals = {};
+    const totals = (st.schemaTotals = st.schemaTotals || {})[key] = (st.schemaTotals || {})[key] || {};
     const dirOf = k => (k.indexOf('/') > 0 ? k.slice(0, k.indexOf('/')) : null);
-    const stored = {}; // schema folder -> the files the shared model or the branch stores in it
-    for (const k of [...Object.keys(model.files || {}), ...Object.keys(staged.files || {})]) if (dirOf(k)) (stored[dirOf(k)] = stored[dirOf(k)] || new Set()).add(k);
     const out = await Promise.all(this.schemaCache.names.map(async name => {
       const here = this.schemaFiles(name).length;
-      if (!here) return { name, state: 'absent', here: 0 };
-      const dirs = new Set([name, ...Object.keys(st.schemaDirs || {}).filter(d => st.schemaDirs[d] === name)]);
-      let kept = 0; for (const d of dirs) kept += (stored[d] || new Set()).size;
-      // more files here than anything stores, or read by name on every pull: the whole schema is here
-      if ((st.pinned || []).includes(name) || here > kept) return { name, state: 'here', here };
-      try {
-        const args = ['models', 'yaml-get', st.modelId, '--mode', 'combined', '--include-schemas', name];
-        if (st.branchId) args.push('--branch-id', st.branchId);
-        const total = Object.keys((await this.cli(args)).files || {}).filter(k => dirs.has(dirOf(k))).length;
-        return total > here ? { name, state: 'partly', here, total } : { name, state: 'here', here };
-      } catch (e) { return { name, state: 'here', here }; }
+      if (!here) { delete totals[name]; return { name, state: 'absent', here: 0 }; }
+      if ((st.pinned || []).includes(name)) return { name, state: 'here', here }; // read by name on every pull
+      if ((st.snapshot || {})[name]) return { name, state: 'here', here, snapshot: st.snapshot[name] }; // read once, as a snapshot
+      if (!totals[name] || totals[name].here !== here) {
+        const dirs = new Set([name, ...Object.keys(st.schemaDirs || {}).filter(d => st.schemaDirs[d] === name)]);
+        try {
+          const args = ['models', 'yaml-get', st.modelId, '--mode', 'combined', '--include-schemas', name];
+          if (st.branchId) args.push('--branch-id', st.branchId);
+          totals[name] = { here, total: Object.keys((await this.cli(args)).files || {}).filter(k => dirs.has(dirOf(k))).length };
+        } catch (e) { return { name, state: 'here', here }; }
+      }
+      const total = totals[name].total;
+      return total > here ? { name, state: 'partly', here, total } : { name, state: 'here', here };
     }));
+    this.save();
     return out.sort((a, b) => a.name.localeCompare(b.name));
   }
 
@@ -376,9 +380,80 @@ class OmniBranch {
     return { pull, files: this.schemaFiles(name) };
   }
 
+  /** The schema a file belongs to, by its folder, or null for a file at the top level. */
+  schemaOf(api) {
+    const d = api.indexOf('/') > 0 ? api.slice(0, api.indexOf('/')) : null;
+    return d ? ((this.state.schemaDirs || {})[d] || d) : null;
+  }
+  /** True for a file in a schema that was brought in once as a snapshot. */
+  inSnapshot(api) { const sc = this.schemaOf(api); return !!sc && !!(this.state.snapshot || {})[sc]; }
+
+  /**
+   * Bring every schema's views into the folder, once. Omni reads one schema per call (tested: a list of names is
+   * refused), so this is one read for each schema that is not already kept here by name. The files are a snapshot:
+   * an ordinary pull neither refreshes nor removes them, because that would be the same reads on every pull.
+   * Running this again refreshes them. A snapshot file is still checked against Omni when it is saved.
+   */
+  async loadAllSchemas({ onTick = () => {}, limit = 8, only = null } = {}) {
+    const st = this.state; st.snapshot = st.snapshot || {}; st.schemaDirs = st.schemaDirs || {};
+    const names = (await this.listSchemas()).filter(n => !(st.pinned || []).includes(n) && (!only || only.includes(n)));
+    const dirOf = k => (k.indexOf('/') > 0 ? k.slice(0, k.indexOf('/')) : null);
+    const edited = new Set(this.unsynced().map(apiName));
+    const now = Date.now(), when = new Date(now).toISOString();
+    const out = { schemas: names.length, withViews: 0, added: 0, updated: 0, removed: 0, failed: [] };
+    let next = 0, done = 0;
+    const one = async name => {
+      const args = ['models', 'yaml-get', st.modelId, '--mode', 'combined', '--include-checksums', 'true', '--include-schemas', name];
+      if (st.branchId) args.push('--branch-id', st.branchId);
+      let r; try { r = await this.cli(args); } catch (e) { out.failed.push(name); return; }
+      const mine = Object.keys(r.files || {}).filter(k => dirOf(k) && !AUTHORED_ONLY.has(k) && ((st.schemaDirs[dirOf(k)] || dirOf(k)) === name || dirOf(k) === name));
+      if (!mine.length) return;
+      out.withViews++;
+      const got = new Set(mine);
+      let fresh = 0; // views that were not in the folder: without any, Omni's own read already keeps this schema current
+      for (const k of mine) {
+        st.schemaDirs[dirOf(k)] = name;
+        if (r.viewNames && r.viewNames[k] !== undefined) st.viewNames[k] = r.viewNames[k];
+        const local = localName(k), f = this.abs(local), content = r.files[k], had = st.files[k];
+        if (edited.has(k) && fs.existsSync(f)) continue; // an edit that is not in Omni is left alone
+        if (had && had.hash === hash(content) && fs.existsSync(f)) continue; // here already and the same
+        fs.mkdirSync(path.dirname(f), { recursive: true });
+        fs.writeFileSync(f, content);
+        st.files[k] = { ...(had && had.resolved ? { resolved: had.resolved } : {}), ...(had && had.storeKey ? { storeKey: had.storeKey } : {}), hash: hash(content), checksum: (r.checksums || {})[k], fetchedAtMillis: now };
+        // the copy to compare with: Omni's own read left this file out, so nothing stores a change to it
+        const b = this.basePath(local);
+        if (!had || !fs.existsSync(b)) { fs.mkdirSync(path.dirname(b), { recursive: true }); fs.writeFileSync(b, content); }
+        if (had) out.updated++; else { out.added++; fresh++; }
+      }
+      // a view an earlier snapshot brought in that the schema no longer has
+      if (st.snapshot[name]) for (const k of Object.keys(st.files)) {
+        if (this.schemaOf(k) !== name || got.has(k) || edited.has(k)) continue;
+        try { fs.unlinkSync(this.abs(localName(k))); } catch (e) { /* gone */ }
+        try { fs.unlinkSync(this.basePath(localName(k))); } catch (e) { /* gone */ }
+        delete st.files[k]; delete st.viewNames[k]; out.removed++;
+      }
+      if (fresh || st.snapshot[name]) st.snapshot[name] = when;
+    };
+    const worker = async () => { while (next < names.length) { const n = names[next++]; await one(n); onTick(++done, names.length, n); } };
+    await Promise.all(Array.from({ length: Math.min(limit, names.length) }, worker));
+    st.schemaTotals = {};
+    this.save();
+    return out;
+  }
+
+  /** Take the snapshot schemas out of the folder again. What Omni's own read returns, and what is kept by name, stays. */
+  async dropSnapshot() {
+    const names = Object.keys(this.state.snapshot || {});
+    this.state.snapshot = {};
+    this.save();
+    const pull = await this.pull();
+    return { schemas: names.length, pull };
+  }
+
   /** Stop keeping a schema's generated views in the folder. Views the model or the branch stores stay. */
   async unloadSchema(name) {
     const st = this.state;
+    if (st.snapshot) delete st.snapshot[name];
     st.pinned = (st.pinned || []).filter(n => n !== name);
     const dirs = new Set([name, ...Object.keys(st.schemaDirs || {}).filter(d => st.schemaDirs[d] === name)]);
     for (const key of Object.keys(st.counts || {})) for (const d of dirs) delete st.counts[key][d];
@@ -443,9 +518,14 @@ class OmniBranch {
       if ((branch.resolved || {})[api]) this.state.files[api].resolved = branch.resolved[api];
       if ((branch.storeKeys || {})[api]) this.state.files[api].storeKey = branch.storeKeys[api];
     }
-    // files that were pulled before and are gone from the branch
+    // files that were pulled before and are gone from the branch. A schema brought in as a snapshot is not in the
+    // read at all, so its files are left as they are.
     const removed = [];
+    const kept = Object.keys(this.state.files).filter(api => !(api in branch.files) && this.inSnapshot(api));
+    const keptBase = {};
+    for (const api of kept) { try { keptBase[api] = fs.readFileSync(this.basePath(localName(api)), 'utf8'); } catch (e) { /* no copy */ } }
     for (const api of Object.keys(this.state.files)) {
+      if (kept.includes(api)) continue;
       if (!(api in branch.files) && !keep.has(localName(api))) {
         const f = this.abs(localName(api));
         if (fs.existsSync(f)) fs.unlinkSync(f);
@@ -459,12 +539,14 @@ class OmniBranch {
     }
     // the shared model's copies, for the changes list and diffs
     fs.rmSync(path.join(this.dir, BASE_DIR), { recursive: true, force: true });
-    for (const [api, content] of Object.entries(shared.files)) {
+    for (const [api, content] of Object.entries({ ...keptBase, ...shared.files })) {
       const f = this.basePath(localName(api));
       fs.mkdirSync(path.dirname(f), { recursive: true });
       fs.writeFileSync(f, content);
     }
+    const names = this.state.viewNames || {};
     this.state.viewNames = branch.viewNames || {};
+    for (const api of kept) if (names[api] !== undefined && this.state.viewNames[api] === undefined) this.state.viewNames[api] = names[api];
     this.state.ignored = ignored || [];
     this.state.prov = { staged: pair.staged || {}, model: pair.model || null, own: branch.own || {} }; // model is null while the layer view is off
     this.state.lastPull = new Date(now).toISOString();
