@@ -2,7 +2,7 @@
   "name": "omni-branch",
   "displayName": "Omni Branch",
   "description": "Work on an Omni model from VS Code: connect a folder to a shared model, switch onto its branches, save, validate and commit through the Omni CLI. A prototype, not an Omni product.",
-  "version": "0.9.1",
+  "version": "0.10.0",
   "publisher": "local",
   "private": true,
   "license": "MIT",
@@ -97,7 +97,7 @@
       },
       {
         "command": "omniBranch.loadSchema",
-        "title": "Load a schema into this folder",
+        "title": "Bring a schema into this folder",
         "category": "Omni",
         "icon": "$(folder-library)"
       },
@@ -286,12 +286,11 @@
       }
     },
     "views": {
-      "scm": [
+      "explorer": [
         {
           "id": "omniBranch.schemas",
-          "name": "Omni Schemas",
-          "when": "omniBranch.active",
-          "visibility": "collapsed"
+          "name": "Omni Schemas Not in This Folder",
+          "when": "omniBranch.active"
         }
       ]
     }

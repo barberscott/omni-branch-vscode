@@ -48,16 +48,16 @@ Use the Omni skills for how to model: fields, measures, keys, topics, joins, and
 
 ## A view in a schema that is not in the folder
 
-The folder holds only some of the connection's schemas. \`.omni/schemas.json\` lists every schema: \`inFolder\` and \`notInFolder\`.
+The folder holds only some of the connection's schemas. \`.omni/schemas.json\` lists every schema under \`inFolder\`, \`partlyInFolder\` or \`notInFolder\`. A schema that is partly in the folder has only the views the shared model or the branch stores changes for; the rest of its views exist in Omni and are not here.
 
-- To bring one in, create an empty file named for the schema in \`.omni/load-schema/\`, for example \`.omni/load-schema/SALES\`. Use the name as \`.omni/schemas.json\` gives it.
+- To bring one in, or the rest of one that is partly here, create an empty file named for the schema in \`.omni/load-schema/\`, for example \`.omni/load-schema/SALES\`. Use the name as \`.omni/schemas.json\` gives it.
 - The extension reads the schema's views from Omni into the folder and removes your file. This changes nothing in Omni. While your file is still there the answer is not in yet: wait and look again. Then read \`schemaRequests["<name>"].result\` in \`.omni/results.json\`:
   - \`loaded\` or \`already in folder\`: \`folders\` says where its files are.
   - \`no views\`: Omni has no views for this schema. Tell the person.
   - \`unknown schema\`: the name is not in \`.omni/schemas.json\`.
   - \`failed\`: \`message\` says why. Tell the person.
 - Do not create a view file for a database table yourself. Load its schema.
-- If \`.omni/schemas.json\` is missing, ask the person to run "Omni: Load a schema into this folder" in VS Code.
+- If \`.omni/schemas.json\` is missing, ask the person to run "Omni: Reload the list of schemas" in VS Code.
 `;
 
 const FILES = { 'AGENTS.md': `${MARK}\n${TEXT}`, 'CLAUDE.md': `${MARK}\n@AGENTS.md\n` };

@@ -303,9 +303,28 @@ class OmniBranch {
       return { branch: shared, shared, ignored: [], staged: {}, model: ext.files };
     }
     const [branch, shared, staged, ext] = await Promise.all([this.fetchAll(branchId), this.fetchAll(null), this.fetch(branchId, null, 'staged'), modelRead()]);
+    await this.fillSharedCopies(branch, shared);
     // a file the branch deleted is one it stores as ignored; absence from the read alone does not mean that
     const ignored = Object.keys(staged.files || {}).filter(k => /^ignored:\s*true\s*$/m.test(staged.files[k]));
     return { branch, shared, ignored, staged: staged.files || {}, model: ext.files };
+  }
+
+  /**
+   * A view the branch stores in a schema Omni has not loaded comes back in the branch's read and not in the shared
+   * model's (tested). Its shared copy is read by schema name, so the file shows as a change that can be diffed and
+   * reverted, and not as a file the branch added.
+   */
+  async fillSharedCopies(branch, shared) {
+    const dirOf = k => (k.indexOf('/') > 0 ? k.slice(0, k.indexOf('/')) : null);
+    const sharedDirs = new Set(Object.keys(shared.files).map(dirOf));
+    const lone = Object.keys(branch.files).filter(k => dirOf(k) && !(k in shared.files) && !sharedDirs.has(dirOf(k)));
+    await Promise.all([...new Set(lone.map(dirOf))].map(async d => {
+      try {
+        const r = await this.cli(['models', 'yaml-get', this.state.modelId, '--mode', 'combined', '--include-checksums', 'true', '--include-schemas', (this.state.schemaDirs || {})[d] || d]);
+        shared.checksums = shared.checksums || {};
+        for (const k of lone) if (dirOf(k) === d && (r.files || {})[k] !== undefined) { shared.files[k] = r.files[k]; shared.checksums[k] = (r.checksums || {})[k]; }
+      } catch (e) { /* left as a file only the branch has */ }
+    }));
   }
 
   /** Schemas the connection knows, loaded or not. */
@@ -313,6 +332,39 @@ class OmniBranch {
     const args = ['models', 'get-schemas', this.state.modelId];
     if (this.state.branchId) args.push('--branch-id', this.state.branchId);
     return (await this.cli(args)).schemas || [];
+  }
+
+  /**
+   * Where each of the connection's schemas stands for this folder. Omni reports only schema names, so the state is
+   * worked out from reads:
+   *   here    its views are in the folder
+   *   partly  the folder has only the views the shared model or the branch stores. Omni has not loaded the schema,
+   *           and its plain read returns just those views (tested: 1 of 32 after one branch edit)
+   *   absent  none of its views are in the folder
+   * Costs the model's own layer, the branch's on a branch, and one read by name per schema that might be partly here.
+   */
+  async schemaStates({ fresh = false } = {}) {
+    const st = this.state, key = `${st.modelId}:${st.branchId || ''}`;
+    if (fresh || !this.schemaCache || this.schemaCache.key !== key) this.schemaCache = { key, names: await this.listSchemas() };
+    const [model, staged] = await Promise.all([this.fetch(null, null, 'extension'), st.branchId ? this.fetch(st.branchId, null, 'staged') : Promise.resolve({ files: {} })]);
+    const dirOf = k => (k.indexOf('/') > 0 ? k.slice(0, k.indexOf('/')) : null);
+    const stored = {}; // schema folder -> the files the shared model or the branch stores in it
+    for (const k of [...Object.keys(model.files || {}), ...Object.keys(staged.files || {})]) if (dirOf(k)) (stored[dirOf(k)] = stored[dirOf(k)] || new Set()).add(k);
+    const out = await Promise.all(this.schemaCache.names.map(async name => {
+      const here = this.schemaFiles(name).length;
+      if (!here) return { name, state: 'absent', here: 0 };
+      const dirs = new Set([name, ...Object.keys(st.schemaDirs || {}).filter(d => st.schemaDirs[d] === name)]);
+      let kept = 0; for (const d of dirs) kept += (stored[d] || new Set()).size;
+      // more files here than anything stores, or read by name on every pull: the whole schema is here
+      if ((st.pinned || []).includes(name) || here > kept) return { name, state: 'here', here };
+      try {
+        const args = ['models', 'yaml-get', st.modelId, '--mode', 'combined', '--include-schemas', name];
+        if (st.branchId) args.push('--branch-id', st.branchId);
+        const total = Object.keys((await this.cli(args)).files || {}).filter(k => dirs.has(dirOf(k))).length;
+        return total > here ? { name, state: 'partly', here, total } : { name, state: 'here', here };
+      } catch (e) { return { name, state: 'here', here }; }
+    }));
+    return out.sort((a, b) => a.name.localeCompare(b.name));
   }
 
   /** Bring a schema's views into the folder, and keep them there on later pulls. Reading does not bring a schema into use. */
@@ -615,6 +667,11 @@ class OmniBranch {
     }
     this.state.ignored = (this.state.ignored || []).filter(k => k !== api);
     if (this.state.prov) delete this.state.prov.staged[stored];
+    // In a schema Omni has not loaded, this view was in the read only because the branch stored it. The next pull
+    // returns fewer views for the schema for that reason, which is not the schema dropping out: forget the count,
+    // or the pull would read the whole schema by name and keep it.
+    const d = api.indexOf('/') > 0 ? api.slice(0, api.indexOf('/')) : null;
+    if (d && !(this.state.pinned || []).includes((this.state.schemaDirs || {})[d] || d)) for (const key of Object.keys(this.state.counts || {})) delete this.state.counts[key][d];
     return this.takeRemote(local);
   }
 
